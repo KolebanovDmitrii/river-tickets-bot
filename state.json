@@ -1,7 +1,56 @@
 {
-  "version": 1,
-  "initialized": false,
-  "articles": {},
+  "articles": {
+    "https://www.riverplate.com/noticias/entradas/20261215-reglas-de-tu-lugar-en-el-monumental-2027": {
+      "events": [],
+      "hash": "6c872a14d30b124ccba2ce6ea95954e7abb82f576ec443ab2f57b5664ca3e8ea",
+      "published": "2026-12-17",
+      "sent": [],
+      "title": "Reglas de Tu Lugar en el Monumental 2027"
+    },
+    "https://www.riverplate.com/noticias/entradas/20261221-preventa-de-entradas-river-vs-inter-miami-cf": {
+      "events": [],
+      "hash": "713f490418992f41d9a4a93360ea2c1aacf6506a90bf5e0a0e2cc5fe1a322ff5",
+      "published": "2026-12-22",
+      "sent": [],
+      "title": "Preventa de entradas - River vs. Inter Miami CF"
+    },
+    "https://www.riverplate.com/noticias/entradas/torneo-clausura-2026-venta-de-entradas-para-la-final": {
+      "events": [],
+      "hash": "2433b9ef8d87b120bfde754210ff4ae262655ac77d320f3b065287fada9405e8",
+      "published": "2026-12-08",
+      "sent": [],
+      "title": "Torneo Clausura 2026 - Venta de entradas para la final"
+    },
+    "https://www.riverplate.com/noticias/entradas/trofeo-de-campeones-2026-venta-de-entradas": {
+      "events": [],
+      "hash": "2561bcec40fe8841e5067d9f76f4c28b61ac4002e6baf8774c518d4c5da69aaa",
+      "published": "2026-12-14",
+      "sent": [],
+      "title": "Trofeo de Campeones 2026 - Venta de entradas"
+    },
+    "https://www.riverplate.com/noticias/entradas/tu-lugar-en-el-monumental-renovacion-anual-2027": {
+      "events": [],
+      "hash": "69968f8e8fe739a7f1c9330b36deb3ab9d1e0aa6b7cbd6d5f61bb7aeeada472f",
+      "published": "2026-12-17",
+      "sent": [],
+      "title": "Tu Lugar en el Monumental – Renovación anual 2027"
+    },
+    "https://www.riverplate.com/noticias/entradas/venta-de-entradas-river-vs-independiente-clausura-2026": {
+      "events": [
+        {
+          "at": "2026-12-02T10:00:00-03:00",
+          "category": "socios_sin_tlm"
+        }
+      ],
+      "hash": "e55cbf5f962cf9cee1efc227b9af38353e6f3c3860296f550e79d17f2728272b",
+      "published": "2026-12-01",
+      "sent": [],
+      "title": "Venta de entradas - River vs. Independiente (Clausura 2026)"
+    }
+  },
   "errors": 0,
-  "health_alerted": false
+  "health_alerted": false,
+  "initialized": true,
+  "last_success_day": "2026-12-23",
+  "version": 1
 }
