@@ -1,0 +1,67 @@
+name: River Tickets Monitor
+on:
+  schedule:
+    # Public repo: every 5 minutes, away from the hour boundary.
+    - cron: '2,7,12,17,22,27,32,37,42,47,52 * * * *'
+    # Same cadence, with additional sitemap scan once per hour.
+    - cron: '57 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'connect = get chat ID; test = send test; monitor = check news'
+        type: choice
+        options:
+          - monitor
+          - connect
+          - test
+        default: monitor
+permissions:
+  contents: write
+concurrency:
+  group: river-tickets-state
+  cancel-in-progress: false
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check announcements or connect Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MODE: ${{ inputs.mode }}
+          SCHEDULE: ${{ github.event.schedule }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${MODE:-monitor}" in
+            connect) python3 monitor.py --connect ;;
+            test) python3 monitor.py --test ;;
+            monitor)
+              if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+                echo "Telegram is not configured; run connect, then add both secrets."
+                exit 0
+              fi
+              if [ "$SCHEDULE" = "57 * * * *" ] || [ -z "$SCHEDULE" ]; then
+                python3 monitor.py --sitemap
+              else
+                python3 monitor.py
+              fi
+              ;;
+            *) exit 1 ;;
+          esac
+      - name: Save state (even after partial failure)
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -f state.json ]; then exit 0; fi
+          git add state.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update public ticket-monitor state"
+          git push || (git pull --rebase && git push)
