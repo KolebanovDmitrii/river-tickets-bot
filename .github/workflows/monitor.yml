@@ -2,7 +2,7 @@ name: River Tickets Monitor
 on:
   schedule:
     # Public repo: every 5 minutes, away from the hour boundary.
-    - cron: '2,7,12,17,22,27,32,37,42,47,52 * * * *'
+    - cron: '2-52/5 * * * *'
     # Same cadence, with additional sitemap scan once per hour.
     - cron: '57 * * * *'
   workflow_dispatch:
