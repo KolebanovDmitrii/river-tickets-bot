@@ -48,6 +48,10 @@
       "title": "Venta de entradas - River vs. Independiente (Clausura 2026)"
     }
   },
+  "channel": {
+    "articles": {},
+    "initialized": false
+  },
   "errors": 0,
   "health_alerted": false,
   "initialized": true,
