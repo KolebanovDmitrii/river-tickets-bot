@@ -197,6 +197,155 @@
     },
     "initialized": true
   },
+  "channel_ru": {
+    "articles": {
+      "https://www.riverplate.com/noticias/entradas/20261215-reglas-de-tu-lugar-en-el-monumental-2027": {
+        "events": [],
+        "hash": "6c872a14d30b124ccba2ce6ea95954e7abb82f576ec443ab2f57b5664ca3e8ea",
+        "published": "2026-12-17",
+        "sent": []
+      },
+      "https://www.riverplate.com/noticias/entradas/20261221-preventa-de-entradas-river-vs-inter-miami-cf": {
+        "events": [
+          {
+            "action": "Preventa",
+            "at": "2026-12-22T13:00:00-03:00",
+            "category": "etapa",
+            "eligibility": "",
+            "end": "2026-12-27T20:00:00-03:00",
+            "guaranteed": [
+              "Socios que tuvieron Tu Lugar en el Monumental en el Clausura 2026.",
+              "Socios sin TLM en el Clausura 2026 que adquirieron su ubicación anual para 2027 por asistencia y antigüedad.",
+              "Abonos corporativos en plateas laterales inferiores y cabeceras medias."
+            ]
+          }
+        ],
+        "hash": "713f490418992f41d9a4a93360ea2c1aacf6506a90bf5e0a0e2cc5fe1a322ff5",
+        "published": "2026-12-22",
+        "sent": []
+      },
+      "https://www.riverplate.com/noticias/entradas/torneo-clausura-2026-venta-de-entradas-para-la-final": {
+        "events": [
+          {
+            "action": "Venta",
+            "at": "2026-12-10T13:00:00-03:00",
+            "category": "socios_con_tlm",
+            "eligibility": "A partir del jueves 10 de diciembre, a las 13, los 45.000 socios con Tu Lugar en el Monumental y los 13.000 socios sin abono con mayor asistencia durante el Clausura 2026 -quienes adquirieron y asistieron a siete o más de los diez partidos disputados en el Monumental- podrán acceder a un código en RiverID para luego comprar su entrada en Deportick desde las 14 (el código no garantiza la compra de la ubicación).",
+            "end": null
+          },
+          {
+            "action": "Venta de remanentes",
+            "at": "2026-12-10T18:00:00-03:00",
+            "category": "socios",
+            "eligibility": "A partir del jueves 10 de diciembre a las 18, y en el caso de existir un remanente de entradas, los socios activos plenos y simples tendrán la posibilidad de acceder a un código en RiverID, con el cual luego podrán comprar su entrada en Deportick (el código no garantiza la compra de la ubicación).",
+            "end": null
+          }
+        ],
+        "hash": "2433b9ef8d87b120bfde754210ff4ae262655ac77d320f3b065287fada9405e8",
+        "published": "2026-12-08",
+        "sent": []
+      },
+      "https://www.riverplate.com/noticias/entradas/trofeo-de-campeones-2026-venta-de-entradas": {
+        "events": [
+          {
+            "action": "Venta",
+            "at": "2026-12-16T13:00:00-03:00",
+            "category": "socios_con_tlm",
+            "eligibility": "A partir del miércoles 16 de diciembre a las 13, los 45.000 socios con Tu Lugar en el Monumental y los 13.000 socios sin abono con mayor asistencia durante el Clausura 2026 -quienes adquirieron y asistieron a siete o más de los diez partidos disputados en el Monumental- podrán acceder a un código en RiverID para luego comprar su entrada en Deportick desde las 14 (el código no garantiza la compra de la ubicación).",
+            "end": null
+          },
+          {
+            "action": "Venta de remanentes",
+            "at": "2026-12-16T17:00:00-03:00",
+            "category": "socios",
+            "eligibility": "A partir del miércoles 16 de diciembre a las 17, y en el caso de existir un remanente de entradas, los socios activos plenos y simples sin TLM tendrán la posibilidad de acceder a un código en RiverID, con el cual luego podrán comprar su entrada en Deportick (el código no garantiza la compra de la ubicación).",
+            "end": null
+          },
+          {
+            "action": "Venta de remanentes",
+            "at": "2026-12-16T20:00:00-03:00",
+            "category": "etapa",
+            "eligibility": "",
+            "end": null
+          }
+        ],
+        "hash": "2561bcec40fe8841e5067d9f76f4c28b61ac4002e6baf8774c518d4c5da69aaa",
+        "published": "2026-12-14",
+        "sent": []
+      },
+      "https://www.riverplate.com/noticias/entradas/tu-lugar-en-el-monumental-renovacion-anual-2027": {
+        "events": [
+          {
+            "action": "Venta",
+            "at": "2026-12-29T20:00:00-03:00",
+            "category": "etapa",
+            "eligibility": "",
+            "end": "2027-01-05T20:00:00-03:00"
+          },
+          {
+            "action": "Venta",
+            "at": "2027-01-07T10:00:00-03:00",
+            "category": "etapa",
+            "eligibility": "",
+            "end": "2027-01-09T20:00:00-03:00"
+          },
+          {
+            "action": "Venta",
+            "at": "2027-01-11T10:00:00-03:00",
+            "category": "etapa",
+            "eligibility": "",
+            "end": "2027-01-12T20:00:00-03:00"
+          },
+          {
+            "action": "Venta de remanentes",
+            "at": "2027-01-15T10:00:00-03:00",
+            "category": "etapa",
+            "eligibility": "",
+            "end": null
+          }
+        ],
+        "hash": "69968f8e8fe739a7f1c9330b36deb3ab9d1e0aa6b7cbd6d5f61bb7aeeada472f",
+        "published": "2026-12-17",
+        "sent": []
+      },
+      "https://www.riverplate.com/noticias/entradas/venta-de-entradas-river-vs-independiente-clausura-2026": {
+        "events": [
+          {
+            "action": "Venta de remanentes",
+            "at": "2026-12-02T10:00:00-03:00",
+            "category": "somos_river",
+            "eligibility": "Tendrán prioridad para adquirir un cupo exclusivo de ubicaciones que estarán disponibles a partir del miércoles 2 de diciembre, a las 10, a través de RiverID. Una vez agotado ese stock exclusivo, a partir de las 17 de ese mismo día podrán comprar entre las entradas remanentes que salgan a la venta para Socios Comunitarios (Somos River). Una vez confirmada la compra, la ubicación se cargará automáticamente en su perfil de RiverID, con lo cual podrán ingresar al Estadio por el medio que hayan seleccionado (reconocimiento facial, Carnet Único o DNI) y sin la necesidad de realizar trámites adicionales.",
+            "end": null
+          },
+          {
+            "action": "Venta",
+            "at": "2026-12-02T17:00:00-03:00",
+            "category": "somos_river",
+            "eligibility": "SOCIOS COMUNITARIOS (SOMOS RIVER)",
+            "end": null
+          },
+          {
+            "action": "Venta de remanentes",
+            "at": "2026-12-03T10:00:00-03:00",
+            "category": "general",
+            "eligibility": "NO SOCIOS",
+            "end": null
+          },
+          {
+            "action": "Venta",
+            "at": "2026-12-03T12:00:00-03:00",
+            "category": "etapa",
+            "eligibility": "",
+            "end": "2026-12-04T20:00:00-03:00"
+          }
+        ],
+        "hash": "e55cbf5f962cf9cee1efc227b9af38353e6f3c3860296f550e79d17f2728272b",
+        "published": "2026-12-01",
+        "sent": []
+      }
+    },
+    "initialized": true
+  },
   "errors": 0,
   "health_alerted": false,
   "initialized": true,
