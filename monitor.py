@@ -445,6 +445,59 @@ def sale_action(title, line):
     return "Venta"
 
 
+
+# Articles can put the beneficiaries in a section after the date, rather
+# than in the same paragraph. A guaranteed place is not the same as
+# exclusive eligibility: keep this distinction in public messages.
+GUARANTEE_HEADING = re.compile(r"^lugar(?:es)? garantizad[oa]s?\s*:?$")
+GUARANTEE_LEAD = re.compile(r"\b(?:tendran|tienen|tendra|tiene)\s+(?:(?:su|un|el|la)\s+)?"
+                            r"(?:lugar(?:es)?|ubicacion(?:es)?)\s+garantizad[oa]s?\b")
+GUARANTEE_AUDIENCE = re.compile(
+    r"^(?:(?:los|las|titulares de|titulares del|titulares de los|"
+    r"titulares de las|propietarios de)\s+)*"
+    r"(?:socios?\b|socias?\b|abonos?\b|abonados?\b|abonadas?\b|"
+    r"somos river\b|no socios\b|vitalici[oa]s?\b|publico\b)"
+)
+
+
+def bullet_text(line):
+    return normalized(re.sub(r"^\s*(?:[•●▪*–—-]|\d+[.)])\s*", "", line))
+
+
+def guaranteed_blocks(rows):
+    """Extract explicit guarantee lists and their boundaries."""
+    blocks = []
+    excluded = set()
+    i = 0
+    while i < len(rows):
+        x = folded(bullet_text(rows[i])).strip()
+        if not (GUARANTEE_HEADING.fullmatch(x) or GUARANTEE_LEAD.search(x)):
+            i += 1
+            continue
+        start = i
+        i += 1
+        # The introductory sentence is often its own bullet inside the list.
+        while i < len(rows) and GUARANTEE_LEAD.search(folded(bullet_text(rows[i]))):
+            i += 1
+        audiences = []
+        while i < len(rows):
+            line = bullet_text(rows[i])
+            x = folded(line)
+            if (not GUARANTEE_AUDIENCE.search(x) or NEGATED_OPEN.search(x)
+                    or SALE_DATE.search(normalize_time_order(x))):
+                break
+            # Stop before an audience heading immediately followed by a new
+            # explicitly dated opening, even when markup lost the boundary.
+            following = normalize_time_order(folded(rows[i+1])) if i+1 < len(rows) else ""
+            if public_audience(line) and OPEN_CUE.search(following) and SALE_DATE.search(following):
+                break
+            audiences.append(line)
+            i += 1
+        if audiences:
+            blocks.append((start, audiences))
+            excluded.update(range(start, i))
+    return blocks, excluded
+
 def stage_analysis(article):
     """Extract explicitly stated starts, closing times and eligibility.
     
@@ -460,7 +513,11 @@ def stage_analysis(article):
         return [], cancelled
     events = []
     prior = None
+    guarantees, guarantee_rows = guaranteed_blocks(rows)
     for index, line in enumerate(rows):
+        if index in guarantee_rows:
+            prior = None
+            continue
         x = normalize_time_order(folded(line))
         audience = public_audience(line)
         matches = [m for m in SALE_DATE.finditer(x) if TIME_EVIDENCE.search(m[0])]
@@ -512,6 +569,16 @@ def stage_analysis(article):
                             "_line": index}
             events.append(recent_event)
         prior = None
+    # Bind a guarantee section only to a uniquely identified nearby stage.
+    # If several starts share the same paragraph, no guess is made.
+    for index, audiences in guarantees:
+        candidates = [event for event in events if 0 < index - event["_line"] <= 4]
+        if candidates:
+            latest_line = max(e["_line"] for e in candidates)
+            nearest = [e for e in candidates if e["_line"] == latest_line]
+            if len(nearest) == 1:
+                event = nearest[0]
+                event["guaranteed"] = list(dict.fromkeys(event.get("guaranteed", []) + audiences))
     # Date + category is the legacy reminder identity. Consolidate duplicate
     # mentions and retain their eligibility wording without broadening it.
     unique = {}
@@ -522,6 +589,8 @@ def stage_analysis(article):
             unique[key] = event
             continue
         old = unique[key]
+        if event.get("guaranteed"):
+            old["guaranteed"] = list(dict.fromkeys(old.get("guaranteed", []) + event["guaranteed"]))
         if event["eligibility"] and event["eligibility"] not in old["eligibility"]:
             old["eligibility"] = " / ".join(filter(None, [old["eligibility"], event["eligibility"]]))
         if old["end"] is None:
@@ -551,6 +620,19 @@ def limited_source(text, limit=750):
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "… (ver comunicado)"
 
 
+
+def audience_lines(event):
+    lines = []
+    guaranteed = event.get("guaranteed", [])
+    if event.get("eligibility") or not guaranteed:
+        lines.append("👥 " + limited_source(event_audience(event)))
+    if guaranteed:
+        lines.append("👥 Lugar garantizado durante esta etapa:")
+        lines.extend("• " + limited_source(row, 350) for row in guaranteed[:6])
+        if len(guaranteed) > 6:
+            lines.append("Más condiciones en el comunicado oficial.")
+    return lines
+
 def public_message(url, article, kind, now=None):
     now = now or datetime.now(BA)
     lines = [kind, "", "⚪🔴 " + article["title"]]
@@ -576,7 +658,7 @@ def public_message(url, article, kind, now=None):
             else:
                 status = "Horario anunciado ya alcanzado"
             block = ["", f"{i+1}. {event['action']} · {status}",
-                     "👥 " + limited_source(event_audience(event)),
+                     *audience_lines(event),
                      "▶️ Inicio: " + format_time(event["at"])]
             if event["end"]:
                 block.append("⏳ Cierre: " + format_time(event["end"]))
@@ -597,10 +679,26 @@ def public_message(url, article, kind, now=None):
             r"\b(?:venta|preventa|canje|reserva|remanentes)\b", folded(line)) and line not in qualifications]
         if excerpts:
             lines.append("Del comunicado: " + limited_source(excerpts[0], 400))
+    # Don't hide an explicit guarantee list when its stage is ambiguous:
+    # show it separately, without suggesting which opening it belongs to.
+    assigned_guarantees = {row for event in events for row in event.get("guaranteed", [])}
+    unassigned = list(dict.fromkeys(row for _, block in guaranteed_blocks(article["lines"])[0]
+                                    for row in block if row not in assigned_guarantees))
+    if unassigned:
+        heading = ["", "👥 El Club menciona lugares garantizados (verificá la etapa correspondiente):"]
+        if len("\n".join(lines + heading)) < 3250:
+            lines.extend(heading)
+            for row in unassigned[:4]:
+                bullet = "• " + limited_source(row, 250)
+                if len("\n".join(lines + [bullet])) > 3250:
+                    break
+                lines.append(bullet)
+        else:
+            lines.append("Consultá también los lugares garantizados en el comunicado.")
     if any(re.search(r"\b(?:nuevas|proximas|otras|siguientes) etapas\b", folded(x))
            for x in article["lines"]):
         lines.append("El comunicado menciona otras etapas; verificá las fechas en el comunicado.")
-    lines += ["", "La disponibilidad no está confirmada. Verificá requisitos en River ID.",
+    lines += ["", "La disponibilidad no está confirmada en tiempo real. Verificá requisitos en River ID.",
               "", "🔗 Comunicado oficial:", url, "🎟️ River ID: " + RIVER_ID,
               "", "Entradas | Ruso Millonario · Canal independiente"]
     return "\n".join(lines)
@@ -637,7 +735,7 @@ def public_reminder(url, article, event, key):
         "open": "🚨 Llegó el horario anunciado",
     }[stage]
     lines = [label, "", "⚪🔴 " + article["title"], "🎟️ " + event.get("action", "Venta"),
-             "👥 " + limited_source(event_audience(event)), "▶️ Inicio: " + format_time(event["at"])]
+             *audience_lines(event), "▶️ Inicio: " + format_time(event["at"])]
     if event.get("end"):
         lines.append("⏳ Cierre: " + format_time(event["end"]))
     lines.extend(["", "Verificá requisitos y disponibilidad en River ID.", RIVER_ID,
