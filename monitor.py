@@ -742,23 +742,229 @@ def public_reminder(url, article, event, key):
                   "🔗 " + url, "", "Entradas | Ruso Millonario · Canal independiente"])
     return "\n".join(lines)
 
+# Russian public feed: use the same structured facts and schedule as Spanish,
+# with a separate delivery history. No paid translation API or new dependency.
+RU_CATEGORIES = {
+    "socios_sin_tlm": "Члены клуба (socios) без TLM",
+    "socios_con_tlm": "Члены клуба (socios) с TLM",
+    "socios": "Члены клуба (socios)",
+    "somos_river": "Участники Somos River",
+    "general": "Не члены клуба (с учётом условий и наличия мест)",
+    "vitalicios": "Пожизненные члены клуба (vitalicios)",
+    "etapa": "Категория покупателей не определена автоматически",
+}
+RU_ACTIONS = {"Preventa": "Предпродажа", "Venta": "Продажа",
+              "Canje": "Бронирование/получение билетов (canje)",
+              "Venta de remanentes": "Продажа оставшихся билетов",
+              "Reserva": "Бронирование"}
+
+
+def ru_condition(text):
+    """Translate only complete, recognized conditions. Preserve all others.
+
+    Full-match rules avoid dropping a restriction merely because a familiar
+    category name was seen inside a longer sentence. Unknown text is marked
+    as a source excerpt, not passed off as a full Russian translation.
+    """
+    x = folded(bullet_text(text)).strip(" .:;-")
+    match = re.fullmatch(
+        r"socios que (?:tuvieron|contaban con) tu lugar en el monumental (?:en el|durante el) clausura (20\d{2})", x)
+    if match:
+        return f"Члены клуба, у которых был TLM (Tu Lugar en el Monumental) в Клаусуре {match[1]}."
+    match = re.fullmatch(
+        r"socios sin tlm en el clausura (20\d{2}) (?:que adquirieron su ubicacion anual para|con ubicacion anual)"
+        r" (20\d{2})(?: adquirida)? por asistencia y antiguedad", x)
+    if match:
+        return (f"Члены клуба без TLM в Клаусуре {match[1]}, которые приобрели годовое место "
+                f"на {match[2]} по посещаемости и стажу членства.")
+    if re.fullmatch(r"abonos corporativos (?:en|de) plateas laterales inferiores y cabeceras medias", x):
+        return "Корпоративные абонементы на нижние боковые трибуны и средние ярусы трибун за воротами."
+    match = re.fullmatch(r"(socios? (?:sin|con) (?:tlm|tum|tu lugar en el monumental))"
+                         r"\s*\((?:solo )?quienes tengan cuota al dia\)", x)
+    if match:
+        label = RU_CATEGORIES[category_heading(match[1])]
+        return label + " — только с оплаченными членскими взносами."
+    simple = category_heading(x)
+    if simple and ("(" not in x or x == "socios comunitarios (somos river)"):
+        return RU_CATEGORIES[simple]
+    # Recognize exact alternate simple headings, but do not ignore words
+    # appended to them (such as exclusions or separate deadlines).
+    if x in ("publico en general", "no asociados"):
+        return RU_CATEGORIES["general"]
+    if x in ("abonos corporativos", "abonados corporativos"):
+        return "Корпоративные абонементы."
+    return None
+
+
+def ru_condition_line(text):
+    translated = ru_condition(text)
+    if translated:
+        return translated
+    return "Условие из объявления (ES): " + limited_source(text, 350)
+
+
+def ru_title(title):
+    x = normalized(title)
+    rules = (
+        (r"^preventa de (?:entradas|localidades)\s*[-–—:]\s*", "Предпродажа билетов — "),
+        (r"^venta de (?:entradas|localidades)\s*[-–—:]\s*", "Продажа билетов — "),
+        (r"^canje de entradas\s*[-–—:]\s*", "Получение билетов (canje) — "),
+    )
+    for pattern, prefix in rules:
+        match = re.match(pattern, x, flags=re.I)
+        if match:
+            subject = x[match.end():]
+            subject = re.sub(r"\bRiver(?: Plate)?\b", "Ривер Плейт", subject, flags=re.I)
+            subject = re.sub(r"\bvs\.?\s*", "— ", subject, flags=re.I)
+            subject = re.sub(r"\bInter Miami(?: CF)?\b", "Интер Майами", subject, flags=re.I)
+            return prefix + subject
+    return "Билеты River Plate\nТема объявления (ES): " + x
+
+
+def ru_format_time(iso):
+    return datetime.fromisoformat(iso).astimezone(BA).strftime("%d.%m.%Y в %H:%M")
+
+
+def ru_audience_lines(event):
+    lines = []
+    guaranteed = event.get("guaranteed", [])
+    eligibility = event.get("eligibility", "")
+    if eligibility:
+        translated = ru_condition(eligibility)
+        if translated:
+            lines.append("👥 " + translated)
+        else:
+            # The broad label is only a description. The source restriction
+            # is retained explicitly; don't represent an incomplete
+            # translation as proof of eligibility.
+            if event["category"] != "etapa":
+                lines.append("👥 Упомянута категория: " + RU_CATEGORIES[event["category"]])
+            lines.append(ru_condition_line(eligibility))
+    elif not guaranteed:
+        lines.append("👥 " + RU_CATEGORIES.get(event["category"], RU_CATEGORIES["etapa"]))
+    if guaranteed:
+        lines.append("👥 Кому клуб гарантирует место на этом этапе:")
+        lines.extend("• " + ru_condition_line(row) for row in guaranteed[:6])
+        if len(guaranteed) > 6:
+            lines.append("Остальные условия — в официальном объявлении.")
+    return lines
+
+
+def ru_public_message(url, article, kind, now=None):
+    now = now or datetime.now(BA)
+    lines = [kind, "", "⚪🔴 " + ru_title(article["title"])]
+    if article["published"]:
+        lines.append(f"📅 Публикация: {article['published']:%d.%m.%Y}")
+    events, cancelled = stage_analysis(article)
+    if cancelled:
+        lines += ["", "⚠️ Клуб сообщил об отмене, приостановке или переносе продаж. "
+                  "Обязательно проверь актуальные условия."]
+    if events:
+        lines += ["", "🕒 Этапы продаж (время Аргентины):"]
+        for i, event in enumerate(events[:6]):
+            start = datetime.fromisoformat(event["at"])
+            end = datetime.fromisoformat(event["end"]) if event["end"] else None
+            if cancelled:
+                status = "Объявленное время требует проверки"
+            elif now < start:
+                status = "Предстоящий этап"
+            elif end and now >= end:
+                status = "Объявленный срок завершён"
+            elif end:
+                status = "Объявленный период продажи"
+            else:
+                status = "Объявленное время старта уже наступило"
+            block = ["", f"{i+1}. {RU_ACTIONS.get(event['action'], 'Продажа')} · {status}",
+                     *ru_audience_lines(event),
+                     "▶️ Начало: " + ru_format_time(event["at"])]
+            if event["end"]:
+                block.append("⏳ Окончание: " + ru_format_time(event["end"]))
+            if len("\n".join(lines + block)) > 3150:
+                lines.append("Остальные этапы — в официальном объявлении.")
+                break
+            lines.extend(block)
+        if len(events) > 6:
+            lines.append("Остальные этапы — в официальном объявлении.")
+    else:
+        lines += ["", "Не удалось надёжно определить время начала продаж."]
+        qualifications = [line for line in article["lines"] if public_audience(line)]
+        if qualifications:
+            lines.append("👥 Категории и условия из объявления:")
+            lines.extend("• " + ru_condition_line(line) for line in qualifications[:3])
+        excerpts = [line for line in article["lines"] if re.search(
+            r"\b(?:venta|preventa|canje|reserva|remanentes)\b", folded(line)) and line not in qualifications]
+        if excerpts:
+            lines.append("Из объявления (ES): " + limited_source(excerpts[0], 400))
+    assigned = {row for event in events for row in event.get("guaranteed", [])}
+    unassigned = list(dict.fromkeys(row for _, block in guaranteed_blocks(article["lines"])[0]
+                                    for row in block if row not in assigned))
+    if unassigned:
+        heading = ["", "👥 Клуб упоминает гарантированные места (уточни, к какому этапу они относятся):"]
+        if len("\n".join(lines + heading)) < 3150:
+            lines.extend(heading)
+            for row in unassigned[:4]:
+                bullet = "• " + ru_condition_line(row)
+                if len("\n".join(lines + [bullet])) > 3150:
+                    break
+                lines.append(bullet)
+    if any(re.search(r"\b(?:nuevas|proximas|otras|siguientes) etapas\b", folded(x))
+           for x in article["lines"]):
+        lines.append("Клуб упоминает другие этапы продажи. Уточняй их даты в официальном объявлении.")
+    lines += ["", "Наличие билетов в реальном времени не проверяется. Условия покупки — в River ID.",
+              "", "🔗 Официальное объявление:", url, "🎟️ River ID: " + RIVER_ID,
+              "", "Билеты River | Ruso Millonario · Независимый канал"]
+    return "\n".join(lines)
+
+
+def ru_public_reminder(url, article, event, key):
+    label = {
+        "24h": "📅 До объявленного старта продажи осталось менее суток",
+        "1h": "⏰ До объявленного старта продажи осталось менее часа",
+        "15m": "⏰ До объявленного старта продажи осталось не более 15 минут",
+        "open": "🚨 Наступило объявленное время старта продажи",
+    }[key.rsplit("|", 1)[-1]]
+    lines = [label, "", "⚪🔴 " + ru_title(article["title"]),
+             "🎟️ " + RU_ACTIONS.get(event.get("action"), "Продажа"),
+             *ru_audience_lines(event), "▶️ Начало: " + ru_format_time(event["at"])]
+    if event.get("end"):
+        lines.append("⏳ Окончание: " + ru_format_time(event["end"]))
+    lines += ["", "Проверь условия и наличие билетов в River ID.", RIVER_ID, "🔗 " + url,
+              "", "Билеты River | Ruso Millonario · Независимый канал"]
+    return "\n".join(lines)
+
+
+def send_channel_ru(text, dry=False):
+    return send_to_channel("TELEGRAM_CHANNEL_RU", text, dry)
 
 def send_channel(text, dry=False):
-    channel = os.environ.get("TELEGRAM_CHANNEL", "").strip()
+    return send_to_channel("TELEGRAM_CHANNEL", text, dry)
+
+
+def send_to_channel(secret, text, dry=False):
+    channel = os.environ.get(secret, "").strip()
     if not re.fullmatch(r"(?:@[A-Za-z0-9_]{5,32}|-100\d+)", channel):
-        raise MonitorError("TELEGRAM_CHANNEL: укажи @username публичного канала или его числовой ID")
+        raise MonitorError(secret + ": укажи @username публичного канала или его числовой ID")
     if dry:
-        print("\n--- CHANNEL DRY RUN ---\n" + text)
+        print("\n--- CHANNEL DRY RUN (" + secret + ") ---\n" + text)
         return
     api("sendMessage", {"chat_id": channel, "text": text[:4096],
                         "link_preview_options": {"is_disabled": True}})
 
 
-def monitor_channel(state, loaded, now, dry):
-    """A separate delivery history means channel failures never reset private alerts."""
-    if not os.environ.get("TELEGRAM_CHANNEL", "").strip() or not loaded:
+def monitor_channel(state, loaded, now, dry, language="es"):
+    """Each channel has its own delivery ledger; failures are independent."""
+    russian = language == "ru"
+    secret = "TELEGRAM_CHANNEL_RU" if russian else "TELEGRAM_CHANNEL"
+    channel = os.environ.get(secret, "").strip()
+    if not channel or not loaded:
         return
-    ch = state.setdefault("channel", {"initialized": False, "articles": {}})
+    if russian and channel.lower() == os.environ.get("TELEGRAM_CHANNEL", "").strip().lower():
+        raise MonitorError("Для русского и испанского каналов укажи разные адреса")
+    key_name = "channel_ru" if russian else "channel"
+    sender = send_channel_ru if russian else send_channel
+    message = ru_public_message if russian else public_message
+    reminder = ru_public_reminder if russian else public_reminder
+    ch = state.setdefault(key_name, {"initialized": False, "articles": {}})
     first = not ch["initialized"]
     history = ch["articles"]
     errors = []
@@ -767,10 +973,14 @@ def monitor_channel(state, loaded, now, dry):
         old = history.get(url)
         sig = digest(article)
         if (not old and (not first or index == 0)) or (old and old["hash"] != sig):
-            kind = ("🔔 Última novedad sobre entradas" if first else
-                    "🔄 Actualización de entradas" if old else "🚨 Nueva información de entradas")
+            if russian:
+                kind = ("🔔 Последняя новость о билетах" if first else
+                        "🔄 Обновление информации о билетах" if old else "🚨 Новая информация о билетах")
+            else:
+                kind = ("🔔 Última novedad sobre entradas" if first else
+                        "🔄 Actualización de entradas" if old else "🚨 Nueva información de entradas")
             try:
-                send_channel(public_message(url, article, kind, now), dry)
+                sender(message(url, article, kind, now), dry)
             except MonitorError as exc:
                 errors.append(str(exc))
                 if first:
@@ -804,7 +1014,7 @@ def monitor_channel(state, loaded, now, dry):
             if not key:
                 continue
             try:
-                send_channel(public_reminder(url, article, event, key), dry)
+                sender(reminder(url, article, event, key), dry)
             except MonitorError as exc:
                 errors.append(str(exc))
                 continue
@@ -816,8 +1026,8 @@ def monitor_channel(state, loaded, now, dry):
     save(state, dry)
     if errors:
         # The private notification path already ran, and its progress is saved.
-        raise MonitorError("Канал Telegram: " + "; ".join(dict.fromkeys(errors)))
-    print("Публичный канал: проверка публикаций завершена.")
+        raise MonitorError("Канал Telegram (" + language.upper() + "): " + "; ".join(dict.fromkeys(errors)))
+    print("Публичный канал (" + language.upper() + "): проверка публикаций завершена.")
 
 
 def api(method, payload=None):
@@ -912,7 +1122,9 @@ def monitor(dry=False, sitemap=False):
         print(f"Лента: {len(urls)} ссылок категории Entradas")
     except Exception as exc:
         errors.append(f"Лента: {type(exc).__name__}")
-    new_channel = bool(os.environ.get("TELEGRAM_CHANNEL", "").strip()) and not state.get("channel", {}).get("initialized")
+    channel_specs = [("TELEGRAM_CHANNEL", "channel"), ("TELEGRAM_CHANNEL_RU", "channel_ru")]
+    new_channel = any(os.environ.get(secret, "").strip() and not state.get(key, {}).get("initialized")
+                      for secret, key in channel_specs)
     if sitemap or not state["initialized"] or new_channel or errors:
         try:
             dates = parse_sitemap(fetch(SITEMAP), now.date())
@@ -924,8 +1136,9 @@ def monitor(dry=False, sitemap=False):
     # Keep impending sales under observation even if their news scrolls off the front page.
     pending = []
     histories = [state["articles"]]
-    if os.environ.get("TELEGRAM_CHANNEL", "").strip():
-        histories.append(state.get("channel", {}).get("articles", {}))
+    for secret, key in channel_specs:
+        if os.environ.get(secret, "").strip():
+            histories.append(state.get(key, {}).get("articles", {}))
     for history in histories:
         for url, item in history.items():
             if any(now - timedelta(minutes=90) <= datetime.fromisoformat(e["at"]) <= now + timedelta(days=2)
@@ -954,11 +1167,15 @@ def monitor(dry=False, sitemap=False):
         errors.append("Первый запуск: не найдены подходящие новости")
     # Delivery histories are independent. A channel failure must not prevent
     # private notifications, and a private failure must not block channel posting.
-    channel_error = None
+    channel_errors = []
     try:
         monitor_channel(state, loaded, now, dry)
     except MonitorError as exc:
-        channel_error = exc
+        channel_errors.append(str(exc))
+    try:
+        monitor_channel(state, loaded, now, dry, language="ru")
+    except MonitorError as exc:
+        channel_errors.append(str(exc))
     # Initial run sends only the newest article, never a flood of old articles.
     for index, (url, article) in enumerate(loaded):
         old = state["articles"].get(url)
@@ -1007,15 +1224,15 @@ def monitor(dry=False, sitemap=False):
     state["articles"] = {url: item for url, item in state["articles"].items()
                          if date.fromisoformat(item["published"]) >= cutoff}
     save(state, dry)
-    if channel_error:
-        raise channel_error
+    if channel_errors:
+        raise MonitorError("; ".join(channel_errors))
     if errors:
         raise MonitorError("Проверка завершилась с ошибками; см. лог")
     print(f"Проверка завершена: {len(loaded)} объявлений.")
 
 
 
-def test_preview(dry=False):
+def test_preview(dry=False, both=False):
     now = datetime.now(BA)
     urls = parse_news(fetch(NEWS))
     try:
@@ -1036,6 +1253,9 @@ def test_preview(dry=False):
     url, article = max(articles, key=lambda row: row[1]["reference"])
     send("✅ Тест нового формата (только личный чат, не канал)\n\n" +
          public_message(url, article, "🔔 Última novedad sobre entradas", now), dry)
+    if both:
+        send("✅ Тест русского канала (только личный чат, не канал)\n\n" +
+             ru_public_message(url, article, "🔔 Последняя новость о билетах", now), dry)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1048,7 +1268,7 @@ def main():
         if args.connect:
             connect()
         elif args.test:
-            test_preview(args.dry_run)
+            test_preview(args.dry_run, both=True)
         else:
             monitor(args.dry_run, args.sitemap)
     except (MonitorError, OSError, ValueError, KeyError) as exc:
