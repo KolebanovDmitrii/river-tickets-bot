@@ -221,7 +221,7 @@ DATE_TIME = re.compile(
 START_WORDS = re.compile(r"(?:a partir del?|desde el?|comenzar[aá]|iniciar[aá]|se pondr[aá] a la venta|se habilitar[aá]|venta se abrir[aá])", re.I)
 
 
-def parse_openings(article):
+def parse_openings(article, public=False):
     """Conservative extraction: only explicit dates and times inside category blocks.
     Never assumes a public/general sale or stock availability.
     """
@@ -240,9 +240,12 @@ def parse_openings(article):
         if x in ("importante", "acceso al estadio", "estacionamientos", "lugar garantizado",
                  "plateas numeradas - sector asegurado"):
             category = None
-        if not category:
-            continue
-        if category not in ("socios_sin_tlm", "socios"):
+        audience = category
+        if public and not audience:
+            # A general announcement of a sale stage is NOT proof that everyone can buy.
+            if re.search(r"\b(?:preventa|venta)\s+(?:comenzara|iniciara|se habilitara|se abrira)\b", x):
+                audience = "etapa"
+        if not audience or (not public and audience not in ("socios_sin_tlm", "socios")):
             continue
         for match in DATE_TIME.finditer(x):
             before = x[max(0, match.start()-100):match.start()]
@@ -261,7 +264,7 @@ def parse_openings(article):
             except ValueError:
                 continue
             if published - timedelta(days=2) <= when.date() <= published + timedelta(days=120):
-                openings[(category, when.isoformat())] = {"category": category, "at": when.isoformat()}
+                openings[(audience, when.isoformat())] = {"category": audience, "at": when.isoformat()}
                 # Only first clearly stated opening in a paragraph.
                 break
     return list(openings.values())
@@ -301,6 +304,118 @@ def article_message(url, article, kind):
     text = text[:3100]
     return (text + "\n\nПроверь свою категорию и наличие мест:\n" + url +
             "\nRiver ID: " + RIVER_ID)
+
+
+# Public channel messages contain only factual information from the club's
+# announcement, never the owner's chat ID, private alerts, or diagnostics.
+PUBLIC_CATEGORIES = {
+    "socios_sin_tlm": "Socios sin TLM",
+    "socios_con_tlm": "Socios con TLM",
+    "socios": "Socios",
+    "somos_river": "Somos River",
+    "general": "No socios (según disponibilidad y condiciones)",
+    "vitalicios": "Vitalicios",
+    "etapa": "Etapa anunciada (consultá quiénes están habilitados)",
+}
+
+
+def public_message(url, article, kind):
+    lines = [kind, "", "⚪🔴 " + article["title"]]
+    if article["published"]:
+        lines.append(f"📅 Publicado: {article['published']:%d/%m/%Y}")
+    events = parse_openings(article, public=True)
+    if events:
+        lines += ["", "🕒 Horarios de inicio anunciados (hora argentina):"]
+        for event in events[:10]:
+            dt = datetime.fromisoformat(event["at"])
+            lines.append(f"• {PUBLIC_CATEGORIES[event['category']]}: {dt:%d/%m/%Y a las %H:%M}")
+    else:
+        lines += ["", "Consultá las fechas, categorías habilitadas y condiciones en el comunicado del Club."]
+    if any("nuevas etapas" in folded(x) for x in article["lines"]):
+        lines.append("El Club informa que habrá nuevas etapas de venta; consultá el comunicado.")
+    lines += ["", "La disponibilidad y los requisitos deben verificarse en River ID.",
+              "", "🔗 Comunicado oficial:", url, "🎟️ River ID: " + RIVER_ID,
+              "", "Entradas | Ruso Millonario · Canal independiente"]
+    return "\n".join(lines)
+
+
+def send_channel(text, dry=False):
+    channel = os.environ.get("TELEGRAM_CHANNEL", "").strip()
+    if not re.fullmatch(r"(?:@[A-Za-z0-9_]{5,32}|-100\d+)", channel):
+        raise MonitorError("TELEGRAM_CHANNEL: укажи @username публичного канала или его числовой ID")
+    if dry:
+        print("\n--- CHANNEL DRY RUN ---\n" + text)
+        return
+    api("sendMessage", {"chat_id": channel, "text": text[:4096],
+                        "link_preview_options": {"is_disabled": True}})
+
+
+def monitor_channel(state, loaded, now, dry):
+    """A separate delivery history means channel failures never reset private alerts."""
+    if not os.environ.get("TELEGRAM_CHANNEL", "").strip() or not loaded:
+        return
+    ch = state.setdefault("channel", {"initialized": False, "articles": {}})
+    first = not ch["initialized"]
+    history = ch["articles"]
+    errors = []
+    # First public run posts only the most recent announcement. No backfill spam.
+    for index, (url, article) in enumerate(loaded):
+        old = history.get(url)
+        sig = digest(article)
+        if (not old and (not first or index == 0)) or (old and old["hash"] != sig):
+            kind = ("🔔 Última novedad sobre entradas" if first else
+                    "🔄 Actualización de entradas" if old else "🚨 Nueva información de entradas")
+            try:
+                send_channel(public_message(url, article, kind), dry)
+            except MonitorError as exc:
+                errors.append(str(exc))
+                if first:
+                    # Do not silently seed the history if the first delivery failed.
+                    break
+                continue
+        history[url] = {"hash": sig, "published": str(article["reference"]),
+                        "events": parse_openings(article, public=True),
+                        "sent": old.get("sent", []) if old else []}
+        save(state, dry)
+    if not errors:
+        ch["initialized"] = True
+    # Use only currently fetched announcements. Do not claim seats are available.
+    for url, article in loaded:
+        item = history.get(url)
+        if not item or item["hash"] != digest(article):
+            continue
+        for event in item["events"]:
+            due = due_reminder(event, now, item["sent"])
+            if not due:
+                continue
+            key, _ = due
+            stage = key.rsplit("|", 1)[-1]
+            label = {
+                "24h": "📅 Falta menos de un día para el horario anunciado.",
+                "1h": "⏰ Falta menos de una hora para el horario anunciado.",
+                "10m": "⏰ Faltan 10 minutos o menos para el horario anunciado.",
+                "open": "🔴 Llegó el horario anunciado. Disponibilidad no confirmada.",
+            }[stage]
+            dt = datetime.fromisoformat(event["at"])
+            try:
+                send_channel(f"{label}\n\n⚪🔴 {article['title']}\n"
+                             f"👥 {PUBLIC_CATEGORIES[event['category']]}\n"
+                             f"🕒 {dt:%d/%m/%Y a las %H:%M} (ART)\n\n"
+                             f"Revisá requisitos y disponibilidad.\n{url}\nRiver ID: {RIVER_ID}"
+                             "\n\nEntradas | Ruso Millonario · Canal independiente", dry)
+            except MonitorError as exc:
+                errors.append(str(exc))
+                continue
+            item["sent"].append(key)
+            save(state, dry)
+    cutoff = now.date() - timedelta(days=90)
+    ch["articles"] = {url: item for url, item in history.items()
+                      if date.fromisoformat(item["published"]) >= cutoff}
+    save(state, dry)
+    if errors:
+        # The private notification path already ran, and its progress is saved.
+        raise MonitorError("Канал Telegram: " + "; ".join(dict.fromkeys(errors)))
+    print("Публичный канал: проверка публикаций завершена.")
 
 
 def api(method, payload=None):
@@ -395,7 +510,8 @@ def monitor(dry=False, sitemap=False):
         print(f"Лента: {len(urls)} ссылок категории Entradas")
     except Exception as exc:
         errors.append(f"Лента: {type(exc).__name__}")
-    if sitemap or not state["initialized"] or errors:
+    new_channel = bool(os.environ.get("TELEGRAM_CHANNEL", "").strip()) and not state.get("channel", {}).get("initialized")
+    if sitemap or not state["initialized"] or new_channel or errors:
         try:
             dates = parse_sitemap(fetch(SITEMAP), now.date())
             extras = list(dates)
@@ -405,10 +521,14 @@ def monitor(dry=False, sitemap=False):
             errors.append(f"Карта сайта: {type(exc).__name__}")
     # Keep impending sales under observation even if their news scrolls off the front page.
     pending = []
-    for url, item in state["articles"].items():
-        if any(now - timedelta(minutes=90) <= datetime.fromisoformat(e["at"]) <= now + timedelta(days=2)
-               for e in item.get("events", [])):
-            pending.append(url)
+    histories = [state["articles"]]
+    if os.environ.get("TELEGRAM_CHANNEL", "").strip():
+        histories.append(state.get("channel", {}).get("articles", {}))
+    for history in histories:
+        for url, item in history.items():
+            if any(now - timedelta(minutes=90) <= datetime.fromisoformat(e["at"]) <= now + timedelta(days=2)
+                   for e in item.get("events", [])):
+                pending.append(url)
     urls = list(dict.fromkeys(urls[:4] + pending + urls[4:])) if pending else urls
     first = not state["initialized"]
     loaded = []
@@ -428,6 +548,13 @@ def monitor(dry=False, sitemap=False):
     loaded.sort(key=lambda x: x[1]["reference"], reverse=True)
     if not loaded and not state["initialized"]:
         errors.append("Первый запуск: не найдены подходящие новости")
+    # Delivery histories are independent. A channel failure must not prevent
+    # private notifications, and a private failure must not block channel posting.
+    channel_error = None
+    try:
+        monitor_channel(state, loaded, now, dry)
+    except MonitorError as exc:
+        channel_error = exc
     # Initial run sends only the newest article, never a flood of old articles.
     for index, (url, article) in enumerate(loaded):
         old = state["articles"].get(url)
@@ -476,6 +603,8 @@ def monitor(dry=False, sitemap=False):
     state["articles"] = {url: item for url, item in state["articles"].items()
                          if date.fromisoformat(item["published"]) >= cutoff}
     save(state, dry)
+    if channel_error:
+        raise channel_error
     if errors:
         raise MonitorError("Проверка завершилась с ошибками; см. лог")
     print(f"Проверка завершена: {len(loaded)} объявлений.")
