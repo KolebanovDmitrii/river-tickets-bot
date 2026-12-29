@@ -412,7 +412,7 @@
     },
     "initialized": true
   },
-  "errors": 0,
+  "errors": 1,
   "health_alerted": false,
   "initialized": true,
   "last_success_day": "2026-12-29",
